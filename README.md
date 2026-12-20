@@ -139,6 +139,7 @@ The API runs at <http://localhost:4000>. Send the token from `/auth/login` in an
 | `GET /employees/:id` | One employee |
 | `GET /employees/:id/activity?from=YYYY-MM-DD&to=YYYY-MM-DD` | Messages sent and idle minutes per day |
 | `GET /payroll/preview?employeeId=&periodId=` | Pay for one employee and one pay period |
+| `GET /payroll/periods` | All pay periods, newest first, as `{ data: [{ id, startDate, endDate, payDate, status }] }`. Active HR and Admin only |
 | `GET /payroll/summary?periodId=` | Pay for every employee in one pay period. Active HR and Admin only |
 
 ### Pay summary

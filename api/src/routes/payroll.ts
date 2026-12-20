@@ -1,6 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { prisma } from '../db.js';
 import { currentUser, requireAuth } from '../lib/auth.js';
+import { listPayPeriods } from '../payroll/periods.js';
 import { payPreview } from '../payroll/preview.js';
 import { MissingShiftAssignmentError, payPeriodSummary } from '../payroll/summary.js';
 
@@ -92,4 +93,14 @@ payrollRouter.get('/payroll/summary', noStore, requireAuth, async (req, res) => 
     return;
   }
   res.json(summary);
+});
+
+/** The pay periods, newest first, for the period picker. Active HR and admin users only. */
+payrollRouter.get('/payroll/periods', noStore, requireAuth, async (_req, res) => {
+  const user = await activeUser(res);
+  if (!user || !canSeeAllPay(user.role)) {
+    res.status(403).json({ error: 'Only HR and admins can see the pay periods.' });
+    return;
+  }
+  res.json({ data: await listPayPeriods() });
 });
