@@ -41,12 +41,43 @@ Every employee has a monthly salary. All rates come from it.
 
 - **Late** minutes = time in − scheduled shift start, if time in is after the start. There is no grace period.
 - **Undertime** minutes = scheduled shift end − time out, if time out is before the end.
-- Deduction = (late minutes + undertime minutes) × per-minute rate.
+- Late and undertime minutes are reported as they are, break included. They are the `late_minutes` and `undertime_minutes` columns in `payslips`. They do not set the deduction.
+- **Deductible** minutes = scheduled paid minutes not covered by the day's attendance logs.
+- The unpaid break is never deductible. If time in or time out falls inside the break, only the paid minutes outside the break count.
+- If a day has more than one log, late uses the first time in and undertime uses the last time out. Merge logs that overlap. A gap between logs is deductible, except for the break.
+- Time outside the shift never makes up for missed shift time.
+- Each missed minute counts once. A day has at most 480 deductible minutes, because a shift has 480 paid minutes.
+- Nothing is deductible on a day of approved **paid** leave. See [Absences](#absences).
+- Deduction = deductible minutes in the period × per-minute rate.
+
+Examples for the day shift (09:00 to 18:00, break 13:00 to 14:00) at ₱24,000 a month:
+
+| Time in | Time out | Late | Undertime | Deductible | Deduction |
+|---|---|---|---|---|---|
+| 09:00 | 18:00 | 0 | 0 | 0 | ₱0.00 |
+| 09:00 | 12:00 | 0 | 360 | 300 | ₱689.66 |
+| 14:00 | 18:00 | 300 | 0 | 240 | ₱551.72 |
+| 13:30 | 18:00 | 270 | 0 | 240 | ₱551.72 |
+| 12:00 | 12:30 | 180 | 330 | 450 | ₱1,034.48 |
+| 09:00, 15:00 | 12:00, 18:00 | 0 | 0 | 120 | ₱275.86 |
+| 06:00, 14:00 | 08:00, 18:00 | 0 | 0 | 240 | ₱551.72 |
+| No log | No log | 0 | 0 | 0 | ₱0.00 here. The absence deduction is ₱1,103.45 (480 minutes) |
+
+> **Changed rules, for maintainer review.** The deduction, including its split-day rule, is an intentional deviation from the original rule. The paid-leave rule is a clarification, because the original rules did not cover that case.
+>
+> - **Original formula:** deduction = (late minutes + undertime minutes) × per-minute rate.
+> - **Problem:** it also charged for the unpaid break, so a day partly worked could cost more than an absence. Working 12:00 to 12:30 cost 510 minutes (₱1,172.41). An absence costs 480 minutes (₱1,103.45).
+> - **Revised rule:** deduct only the scheduled paid minutes missed. The same day now costs 450 minutes (₱1,034.48), so the 30 minutes worked are paid.
+> - **Split days:** late and undertime only look at the first time in and the last time out. They miss a gap between logs, and a log outside the shift can hide missed time. The revised rule deducts both. Deductible minutes can therefore be more than late + undertime.
+> - **Paid leave:** an employee who comes in on approved paid leave must not lose more than one who stays on leave. So nothing is deducted.
+> - **Closed payslips:** they match both versions. No workday log in the data reaches into a break. No day has more than one log, and no day of approved leave has a log. So the payslips cannot show which version is right.
 
 ## Absences
 
 - A scheduled workday with no attendance log is an **absence**, unless the employee has approved **paid** leave that day.
 - Approved **unpaid** leave (`UL`) is an absence.
+- If an employee clocks in on a scheduled workday with approved **paid** leave, there is no late, undertime or absence deduction. Late, undertime and worked minutes are still reported. Approved overtime and premiums follow their usual rules. The leave is not cancelled, and there is no extra pay for coming in.
+- Mark any day with approved leave and an attendance log as needing HR review (`review_days`).
 - Deduction = absent days × daily rate.
 - A holiday is never an absence.
 

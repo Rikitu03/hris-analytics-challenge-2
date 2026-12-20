@@ -10,7 +10,9 @@
     "start": "node dist/server.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "payroll:reconcile-offline": "tsx scripts/reconcile-offline.ts",
+    "payroll:check": "tsx scripts/payroll-check.ts"
   },
   "engines": {
     "node": ">=22"

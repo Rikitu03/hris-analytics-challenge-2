@@ -139,6 +139,161 @@ The API runs at <http://localhost:4000>. Send the token from `/auth/login` in an
 | `GET /employees/:id` | One employee |
 | `GET /employees/:id/activity?from=YYYY-MM-DD&to=YYYY-MM-DD` | Messages sent and idle minutes per day |
 | `GET /payroll/preview?employeeId=&periodId=` | Pay for one employee and one pay period |
+| `GET /payroll/summary?periodId=` | Pay for every employee in one pay period. Active HR and Admin only |
+
+### Pay summary
+
+`GET /payroll/summary?periodId=<id>` returns one row for each employee who was employed on at least one day of the period. Rows are ordered by employee number. The response also has the period and the totals of all rows.
+
+Only active HR and admin users can call it. The role is checked in the database on every call, not only in the token.
+
+Provide a private, deployment-specific `JWT_SECRET` through runtime configuration before making the API accessible to other users. Use the starter's default key only for local development with synthetic data.
+
+Amounts are pesos, written as JSON numbers rounded to two decimals. Each pay line is worked out in whole centavos and rounded once, half up, to the nearest centavo. Gross, taxable and net pay are sums of those rounded lines. Minutes and days are whole numbers.
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `employee` | | `id`, `employeeNo`, `firstName` and `lastName` |
+| `hoursWorked` | hours, two decimals | Paid time inside the shift, break excluded. Overtime is not included |
+| `lateMinutes` | minutes | Time in after the scheduled start. This is the raw punch gap and can include the unpaid break |
+| `undertimeMinutes` | minutes | Time out before the scheduled end. This is the raw punch gap and can include the unpaid break |
+| `deductibleMinutes` | minutes | Scheduled paid minutes that no log covers, gaps between logs included. The unpaid break is never counted. A day has at most 480. This can be more than `lateMinutes` + `undertimeMinutes` on a day with split logs |
+| `absentDays` | days | Scheduled workdays that are not holidays, with no attendance log and no paid leave, plus workdays on approved unpaid leave |
+| `overtimeMinutes` | minutes | Approved overtime that overlaps the time clocked in |
+| `overtimePay` | pesos | Overtime pay |
+| `nightMinutes` | minutes | Paid minutes between 22:00 and 06:00 |
+| `nightPremium` | pesos | Night premium |
+| `holidayMinutes` | minutes | Minutes worked on a holiday |
+| `holidayPay` | pesos | Holiday pay |
+| `basicPay` | pesos | Basic pay for the period |
+| `lateUndertimeDeduction` | pesos | `deductibleMinutes` × the per-minute rate, rounded once to the centavo |
+| `absenceDeduction` | pesos | Deduction for absent days |
+| `grossPay` | pesos | Gross pay |
+| `sss`, `philhealth`, `pagibig` | pesos | Employee contributions |
+| `taxablePay` | pesos | Gross pay less contributions |
+| `withholdingTax` | pesos | Withholding tax |
+| `netPay` | pesos | Net pay |
+| `reviewDays` | days | Days HR should check: a log with no time out, more than one log on the same shift date, or a log on a day of approved leave, paid or unpaid. Each day counts once |
+
+Status codes:
+
+- `400`: `periodId` is missing, or is not a positive whole number.
+- `401`: no token, or the token has expired.
+- `403`: the user is not an active HR or admin user, or the account has been deactivated since the token was issued.
+- `404`: no pay period has this id.
+- `409`: an employee has a day in the period, while employed, that no shift assignment covers, so pay can't be worked out. The response lists their employee numbers in `employeesWithoutShift` and the dates in `uncoveredDates`.
+
+Responses are not stored by browsers or shared caches. Every response from `/payroll/summary` and `/payroll/preview`, including errors, has `Cache-Control: private, no-store`.
+
+`GET /payroll/preview` keeps its path and response fields. Employees can see their own pay. Seeing anyone else's needs an active HR or admin user. On every call the account is read from the database: a deactivated account gets `403`, even for its own pay, and "own pay" means the employee linked to the account now, not the one in the token.
+
+How some cases are handled:
+
+- **Several logs on one shift date:** worked minutes, overtime and premiums use the clocked intervals. Basic pay follows the scheduled-workday proration formula. A complete log can earn overtime when another log is missing its clock-out. Scheduled paid minutes that no log covers are deducted, including the gap between logs. Time outside the shift never offsets them. The day is flagged in `reviewDays`.
+- **Approved paid leave:** on a scheduled non-holiday workday it takes precedence over attendance deductions. With a log, there is no late, undertime or absence deduction (`deductibleMinutes` is 0). The punches are still reported in `lateMinutes`, `undertimeMinutes` and `hoursWorked`. Payroll never cancels the leave or restores leave credits. Overtime and premiums follow their usual rules.
+- **Approved unpaid leave:** on a scheduled non-holiday workday it is an absence, even if the employee clocked in. On a scheduled holiday, work and eligible overtime follow the holiday rules. On a rest day, only eligible overtime is paid. Any day with approved leave and a log is flagged in `reviewDays`.
+- **Late and undertime:** `lateMinutes` and `undertimeMinutes` compare the first time in and the last time out with the scheduled start and end. They are raw punch gaps and can include the unpaid break. The deduction uses `deductibleMinutes`, the scheduled paid minutes no log covers. The break is never charged, and one day never costs more than the shift's 480 paid minutes.
+
+#### Change from the original payroll rules
+
+**This is an intentional deviation from the original specification. A maintainer should review it.**
+
+- **Original rules:** the deduction is (late minutes + undertime minutes) × the per-minute rate. They don't say what happens to the unpaid break, to a gap between split logs, or to a day of paid leave with a log.
+- **Problem:** the break sits inside the shift. A punch that starts after the break begins, or ends before it ends, counts the break as late or undertime. Partial attendance can then cost more than an absence.
+- **Behavior now:**
+  - The deduction is `deductibleMinutes` × the per-minute rate. `deductibleMinutes` is the scheduled paid minutes that no log covers. The break is excluded, including a partial overlap. Overlapping logs are merged, gaps between logs are deducted, and time outside the shift never offsets missed shift time. A day has at most 480.
+  - `lateMinutes` and `undertimeMinutes` stay raw, as the `payslips` table stores them. On a split day, `deductibleMinutes` can be more than their sum.
+  - On a workday of approved paid leave, a log causes no late, undertime or absence deduction. Attendance is still reported, and the day is flagged in `reviewDays`.
+  - Missing time outs, overnight shifts, holidays, rest days, unpaid leave and rounding follow the existing rules.
+- **Why:** an employee should lose pay only for paid time not worked. Attending should never cost more than an absence or than staying on leave, and every scheduled paid minute worked should be paid.
+
+At ₱24,000 a month with a 09:00 to 18:00 shift and the break at 13:00 to 14:00, the rate is 24,000 × 12 ÷ 261 ÷ 480 = ₱2.29885… a minute. An absence costs 480 minutes, ₱1,103.45.
+
+| Case | Original deduction | Now |
+|---|---|---|
+| In 09:10, out 18:00 | 10 min, ₱22.99 | 10 min, ₱22.99 |
+| In 09:00, out 12:00 | 360 min, ₱827.59 | 300 min, ₱689.66 |
+| In 12:00, out 12:30 | 510 min, ₱1,172.41 | 450 min, ₱1,034.48 |
+| Logs 06:00 to 08:00 and 14:00 to 18:00 | 0 min, ₱0.00 | 240 min, ₱551.72 |
+| Approved paid leave, in 12:00, out 12:30 | 510 min, ₱1,172.41 | 0 min, ₱0.00 |
+
+The third row shows the problem: working 30 minutes cost more than an absence. In the fourth row, the original rules deduct nothing because the first in and the last out are on time.
+
+The 775 closed payslips match under every version. No seeded workday log reaches into a break, there are no split logs and there are no approved-leave days with a log. The payslips therefore can't show which rule is right.
+
+Example call. On Windows, use `curl.exe`. On macOS or Linux, use `curl`. Replace `<token>` with the token from `/auth/login`:
+
+```sh
+curl.exe -H "Authorization: Bearer <token>" "http://localhost:4000/payroll/summary?periodId=1"
+```
+
+The example below is trimmed. It shows one row, using the worked example in [docs/payroll-rules.md](docs/payroll-rules.md). The employee is synthetic. The real `totals` object has a value for every amount field. `hoursWorked` is 79.83 because the 10 late minutes on 2 June are not paid in-shift time: 10 workdays of 8 hours, less 10 minutes.
+
+```json
+{
+  "period": { "id": 1, "startDate": "2026-06-01", "endDate": "2026-06-15", "payDate": "2026-06-20", "status": "closed" },
+  "totals": { "employees": 1, "grossPay": 12149.42, "netPay": 11039.56 },
+  "rows": [
+    {
+      "employee": { "id": 1, "employeeNo": "DEMO-001", "firstName": "Demo", "lastName": "Employee" },
+      "hoursWorked": 79.83,
+      "lateMinutes": 10,
+      "undertimeMinutes": 0,
+      "deductibleMinutes": 10,
+      "absentDays": 1,
+      "overtimeMinutes": 60,
+      "overtimePay": 172.41,
+      "nightMinutes": 0,
+      "nightPremium": 0,
+      "holidayMinutes": 480,
+      "holidayPay": 1103.45,
+      "basicPay": 12000,
+      "lateUndertimeDeduction": 22.99,
+      "absenceDeduction": 1103.45,
+      "grossPay": 12149.42,
+      "sss": 600,
+      "philhealth": 300,
+      "pagibig": 100,
+      "taxablePay": 11149.42,
+      "withholdingTax": 109.86,
+      "netPay": 11039.56,
+      "reviewDays": 0
+    }
+  ]
+}
+```
+
+### Checking the numbers
+
+Two commands compare the pay summary with the stored payslips. Both compare every amount and count column in each closed period (June to September 2026). A match means the same value in every column, to the centavo. Each employee and period must appear once on each side. A missing, extra or duplicate row is a failure.
+
+Offline, with no database and no Docker:
+
+```sh
+npm --prefix api run payroll:reconcile-offline
+```
+
+This rebuilds every employee's pay inputs from the seed files in `db/data/`. It runs them through the same code the API uses, then compares the result with the `payslips` data. The stored payslips are used only for the comparison.
+
+Live, against the loaded database. Run `npm run db:load` first. From your machine, point `DATABASE_URL` at `localhost:5433`, as in [Run the API outside Docker](#run-the-api-outside-docker):
+
+```sh
+DATABASE_URL=postgresql://<user>:<password>@localhost:5433/hris npm --prefix api run payroll:check
+```
+
+This starts the API in memory and calls `/payroll/summary` for every pay period using an active HR account. Closed periods are compared with the `payslips` table. Open periods must return the eligible employees and have no payslips. Each period is called four times. The checker times each call and compares its period ID, status and dates with the expected calendar. A call that takes 2 seconds or more fails the check.
+
+Both commands also fail if anything is missing. They need all 8 closed periods, all 775 payslips and all 4 open periods. The pay periods must match the 12 periods in the payroll rules, with the right dates, pay days and statuses. Each period's employees must match a separate check of who was employed in it.
+
+Both commands print IDs, employee numbers, field names, amounts and timings. They do not print personal details. Both exit with code 1 on any mismatch.
+
+Results on the seed data (December 2026):
+
+- Both commands match all 775 closed payslips in every amount and count column, with no missing, extra or duplicate rows.
+- The four open periods (October and November) each return 97 or 98 rows.
+- On a Windows 11 laptop with the database in Docker Desktop, a full period takes about 0.1–0.2 seconds once the API is warm. The first call after the API starts takes about 0.6 seconds.
+- Right after `npm run db:load`, PostgreSQL cleans up the large new tables for a minute or two (autovacuum). Two calls in that window took 2.5 and 2.9 seconds. Wait for it to finish before you time anything.
+- About a minute after the API container started, a few calls took 1.3 to 1.9 seconds. The next run's slowest call was 0.17 seconds. No call took 2 seconds or more.
 
 ## Everyday commands
 
