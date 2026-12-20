@@ -8,19 +8,54 @@ import { PayslipDialog } from '../app/(app)/payroll/payslip';
 import { exportPayroll } from '../app/(app)/payroll/export';
 import { payrollTotals, payrollView, pesos, type PayrollFilters } from '../lib/payroll';
 import { payrollCsv } from '../lib/payroll-export';
-import { periods, periodRows } from '../lib/payroll-fixtures';
+import { loadPayroll, type ApiPayRow } from '../lib/payroll-data';
+import { periods, periodRows } from './fixtures/payroll';
 
-vi.mock('../lib/session', () => ({ getToken: async () => 'demo-session' }));
+vi.mock('../lib/session', () => ({ getToken: async () => 'demo-session', clearSession: async () => {} }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn() }),
   usePathname: () => '/payroll',
   redirect: (path: string) => { throw new Error('Redirect ' + path); },
 }));
 
-function viewer(role: string) {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
-    role, employee: { firstName: 'Test', lastName: 'User', employeeNo: 'TEST-1' },
-  })));
+function mockApi(role: string, overrides: Record<string, () => Response> = {}) {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const { pathname, searchParams } = new URL(url);
+    expect(init).toMatchObject({ cache: 'no-store', headers: { Authorization: 'Bearer demo-session' } });
+    if (pathname === '/auth/me') {
+      return Response.json({ role, employee: { firstName: 'Test', lastName: 'User', employeeNo: 'TEST-1' } });
+    }
+    if (role !== 'hr' && role !== 'admin') return new Response(null, { status: 403 });
+    if (overrides[pathname]) return overrides[pathname]();
+    if (pathname === '/payroll/periods') {
+      const data = periods.map(({ id, start, end, payday, status }) => ({ id, startDate: start, endDate: end, payDate: payday, status }));
+      return Response.json({ data });
+    }
+    if (pathname === '/payroll/summary') {
+      const period = periods.find(({ id }) => String(id) === searchParams.get('periodId'));
+      return period ? Response.json({ rows: periodRows(period).map(apiPayRow) }) : new Response(null, { status: 404 });
+    }
+    if (pathname === '/employees/export') {
+      return Response.json({ data: rows.map(({ employeeNo, team, position }) => ({
+        employeeNo, team: { name: team }, position: { title: position }, workEmail: 'private@example.test',
+      })) });
+    }
+    throw new Error('Unexpected API route ' + pathname);
+  });
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+function apiPayRow(row: (typeof rows)[number]): ApiPayRow {
+  const { employeeNo, firstName, lastName, workedMinutes } = row;
+  return {
+    ...row, employee: { employeeNo, firstName, lastName }, hoursWorked: Number((workedMinutes / 60).toFixed(2)),
+    basicPay: row.basicPay / 100, overtimePay: row.overtimePay / 100, nightPremium: row.nightPremium / 100,
+    holidayPay: row.holidayPay / 100, lateUndertimeDeduction: row.lateUndertimeDeduction / 100,
+    absenceDeduction: row.absenceDeduction / 100, grossPay: row.grossPay / 100, sss: row.sss / 100,
+    philhealth: row.philhealth / 100, pagibig: row.pagibig / 100, withholdingTax: row.withholdingTax / 100,
+    netPay: row.netPay / 100,
+  };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -32,7 +67,7 @@ const page = (period?: string | string[]) => PayrollPage({ searchParams: Promise
 
 describe('payroll access', () => {
   it.each(['hr', 'admin'])('shows sidebar-only navigation, latest period and full export for %s', async (role) => {
-    viewer(role);
+    mockApi(role);
     const layout = renderToStaticMarkup(await AppLayout({ children: null }));
     expect(layout).not.toMatch(/<header[^>]*>.*href="\/payroll".*<\/header>/);
     expect(layout).toMatch(/<aside[^>]*id="sidebar"[^>]*>.*href="\/payroll".*<\/aside>/);
@@ -47,7 +82,7 @@ describe('payroll access', () => {
   });
 
   it.each(['employee', 'team_lead', 'unknown'])('denies %s navigation, direct visits and export', async (role) => {
-    viewer(role);
+    mockApi(role);
     expect(renderToStaticMarkup(await AppLayout({ children: null }))).not.toContain('href="/payroll"');
     await expect(page('1')).rejects.toThrow('Redirect /employees');
     expect(await exportPayroll(1)).toEqual({ error: 'Only HR and admins can export payroll.' });
@@ -63,11 +98,67 @@ describe('payroll access', () => {
   });
 
   it('rejects repeated, invalid or unknown periods without silently exporting another period', async () => {
-    viewer('hr');
+    mockApi('hr');
     for (const id of [['1', '2'], '1.5', '0', '13']) {
       expect(renderToStaticMarkup(await page(id))).toContain('Pay period unavailable');
     }
     expect(await exportPayroll(13)).toEqual({ error: 'Select a valid pay period.' });
+  });
+});
+
+
+describe('live payroll data', () => {
+  it('uses the API payday and joins payroll to the directory without exposing work email', async () => {
+    const fetch = mockApi('hr', {
+      '/payroll/periods': () => Response.json({ data: [{
+        id: 1, startDate: '2026-06-01', endDate: '2026-06-15', payDate: '2026-06-23', status: 'closed',
+      }] }),
+    });
+    const result = await loadPayroll();
+    if (result.status !== 'ready') throw new Error('Expected payroll data');
+    expect(result.period.payday).toBe('2026-06-23');
+    expect(result.rows[0]).toMatchObject({
+      employeeNo: 'EMP-001', team: 'Customer Care', position: 'Care Agent',
+      workedMinutes: 4790, overtimeMinutes: 60, netPay: 1103956, deductibleMinutes: 10,
+    });
+    expect(JSON.stringify(result)).not.toContain('private@example.test');
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/payroll/summary?periodId=1'), expect.anything());
+    const file = await exportPayroll(1);
+    expect(file.csv).toContain('"2026-06-23","closed","EMP-001"');
+    expect(file.csv).toContain(',4790,10,0,1,60,');
+  });
+
+  it('keeps the picker available and blocks CSV when shift assignments are missing', async () => {
+    mockApi('hr', {
+      '/payroll/summary': () => Response.json({
+        employeesWithoutShift: ['EMP-001'], uncoveredDates: { 'EMP-001': ['2026-06-01'] },
+      }, { status: 409 }),
+    });
+    const html = renderToStaticMarkup(await page('1'));
+    expect(html).toContain('Payroll needs attention');
+    expect(html).toContain('EMP-001 (Jun 1, 2026)');
+    expect(html).toContain('Pay period, June 1–15, 2026');
+    expect(html).not.toContain('Full period totals');
+    expect(await exportPayroll(1)).toEqual({ error: expect.stringContaining('EMP-001') });
+  });
+
+  it('blocks the entire CSV when a payroll row has no directory match', async () => {
+    mockApi('hr', { '/employees/export': () => Response.json({ data: [] }) });
+    expect(await loadPayroll('1')).toMatchObject({ status: 'incomplete' });
+    expect(await exportPayroll(1)).toEqual({ error: expect.stringContaining('no team and position') });
+  });
+
+  it('honors an API denial even when the viewer still appears to be HR', async () => {
+    mockApi('hr', { '/payroll/summary': () => new Response(null, { status: 403 }) });
+    await expect(page('1')).rejects.toThrow('Redirect /employees');
+    expect(await exportPayroll(1)).toEqual({ error: 'Only HR and admins can export payroll.' });
+  });
+
+  it('handles a removed period and an empty period list', async () => {
+    mockApi('hr', { '/payroll/summary': () => new Response(null, { status: 404 }) });
+    expect(renderToStaticMarkup(await page('1'))).toContain('Pay period unavailable');
+    mockApi('hr', { '/payroll/periods': () => Response.json({ data: [] }) });
+    expect(renderToStaticMarkup(await page())).toContain('No pay periods yet');
   });
 });
 
@@ -81,7 +172,7 @@ describe('payslip dialog', () => {
 
   it('shows the employee, date, attendance, gross and take-home pay without placeholder wording', () => {
     const html = render(0);
-    for (const text of ['Maya Rivera', 'EMP-001', 'June 1–15, 2026', '80h 50m', 'Attendance deductions',
+    for (const text of ['Maya Rivera', 'EMP-001', 'June 1–15, 2026', '79h 50m', 'Attendance deductions',
       'Contributions and tax', '₱12,149.42', '-₱1,109.86', '₱11,039.56']) expect(html).toContain(text);
     expect(html).not.toMatch(/sample|preview|prototype|demo-|mock[ -]?up|missing clock-out/i);
   });
@@ -106,11 +197,11 @@ describe('payslip dialog', () => {
     expect(render(1)).toContain('+₱217.24');
   });
 
-  it('limits navigation to available payslips and flags missing clock-outs', () => {
+  it('limits navigation to available payslips and counts days to review', () => {
     expect(render(0)).toMatch(/<button(?=[^>]*disabled)(?=[^>]*aria-label="Previous payslip")/);
     const last = render(1);
     expect(last).toMatch(/<button(?=[^>]*disabled)(?=[^>]*aria-label="Next payslip")/);
-    expect(last).toContain('2 missing clock-outs');
+    expect(last).toContain('2 days to check');
     expect(last).toContain('Payslip 2 of 2');
   });
 
@@ -120,7 +211,8 @@ describe('payslip dialog', () => {
     expect(html).toContain('aria-describedby="payslip-person review-heading"');
     expect(html).toContain('HR review needed');
     expect(html).toContain('scheduled shift end');
-    expect(html).toContain('no undertime for each affected day');
+    expect(html).toContain('more than one log');
+    expect(html).toContain('approved leave');
     expect(html).not.toContain('Affected shifts');
   });
 
@@ -135,7 +227,7 @@ describe('payslip dialog', () => {
   it('keeps the count alone for incomplete, malformed or out-of-period shift dates', () => {
     for (const dates of [['2026-06-01'], ['bad', '2026-06-02'], ['2026-06-02', '2026-06-16']]) {
       const html = render(1, dates);
-      expect(html).toContain('2 missing clock-outs');
+      expect(html).toContain('2 days to check');
       expect(html).not.toContain('Affected shifts');
     }
   });
@@ -149,7 +241,7 @@ describe('payslip dialog', () => {
 });
 
 describe('payroll register', () => {
-  it('counts employees once and announces the number of missing clock-outs on each flagged row', () => {
+  it('counts employees once and announces the number of days to review on each flagged row', () => {
     const data = rows.slice(0, 3).map((row, reviewDays) => ({ ...row, reviewDays }));
     const view = payrollView(data, defaults);
     expect(view).toMatchObject({ all: 3, flagged: 2 });
@@ -157,8 +249,8 @@ describe('payroll register', () => {
       view, period: june, totals: payrollTotals(data), filters: defaults, onSort: vi.fn(),
     }));
     expect(html).toContain('aria-label="View payslip for Maya Rivera"');
-    expect(html).toContain('aria-label="View payslip for Luis Vega, needs review, 1 missing clock-out"');
-    expect(html).toContain('aria-label="View payslip for Aurélie Santos, needs review, 2 missing clock-outs"');
+    expect(html).toContain('aria-label="View payslip for Luis Vega, needs review, 1 day to check"');
+    expect(html).toContain('aria-label="View payslip for Aurélie Santos, needs review, 2 days to check"');
     expect(payrollView(data, { ...defaults, review: true, search: 'EMP-001' })).toMatchObject({ all: 1, flagged: 0, total: 0 });
   });
 
@@ -166,7 +258,7 @@ describe('payroll register', () => {
     ['12', 'November 16–30, 2026', 'Open', '2026-12-05', 'Dec 5, 2026'],
     ['1', 'June 1–15, 2026', 'Closed', '2026-06-20', 'Jun 20, 2026'],
   ])('shows the period, status and scheduled payday for period %s', async (id, label, status, date, display) => {
-    viewer('hr');
+    mockApi('hr');
     const html = renderToStaticMarkup(await page(id));
     expect(html).toContain('Pay period, ' + label);
     expect(html).toContain('>Status</dt>');

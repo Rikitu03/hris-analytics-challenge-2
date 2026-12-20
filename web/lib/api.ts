@@ -6,6 +6,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The error response body, for endpoints that report more than a message. */
+    public details: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -29,6 +31,10 @@ export async function apiWithToken<T>(path: string, token: string | undefined, i
     },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, body.error ?? `Request failed with status ${res.status}`);
+  if (!res.ok) {
+    const details = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+    const message = typeof details.error === 'string' ? details.error : 'Request failed with status ' + res.status;
+    throw new ApiError(res.status, message, details);
+  }
   return body as T;
 }

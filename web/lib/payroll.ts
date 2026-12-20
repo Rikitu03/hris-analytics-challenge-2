@@ -22,6 +22,7 @@ export interface Payslip extends PersonName {
   workedMinutes: number;
   lateMinutes: number;
   undertimeMinutes: number;
+  deductibleMinutes: number; // Scheduled paid minutes missed. These set the deduction.
   absentDays: number;
   overtimeMinutes: number;
   nightMinutes: number;
@@ -49,7 +50,7 @@ export const pesos = (centavos: number) => currency.format(centavos / 100);
 export const deductions = (row: Payslip) => row.sss + row.philhealth + row.pagibig + row.withholdingTax;
 
 export function reviewReason(days: number) {
-  return days + (days === 1 ? ' missing clock-out' : ' missing clock-outs');
+  return days + (days === 1 ? ' day to check' : ' days to check');
 }
 
 export function reviewDates(row: Payslip, period: PayPeriod) {

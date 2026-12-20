@@ -5,9 +5,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { CloudOff, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-export function LoadFailure() {
+const titles: Record<string, string> = {
+  '/employees': 'Unable to load employees',
+  '/payroll': 'Unable to load payroll',
+};
+
+export function LoadFailure({ title, message }: { title?: string; message?: string }) {
   const router = useRouter();
-  const employees = usePathname() === '/employees';
+  const pathname = usePathname();
   const [retrying, startTransition] = useTransition();
 
   return (
@@ -17,9 +22,9 @@ export function LoadFailure() {
       </div>
       <div role="alert">
         <h2 className="text-lg font-semibold text-brand-deep">
-          {employees ? 'Unable to load employees' : 'Unable to load your workspace'}
+          {title ?? titles[pathname] ?? 'Unable to load your workspace'}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">Check your connection or try again in a moment.</p>
+        <p className="mt-1 max-w-prose text-sm text-muted-foreground">{message ?? 'Check your connection or try again in a moment.'}</p>
       </div>
       <Button
         type="button"

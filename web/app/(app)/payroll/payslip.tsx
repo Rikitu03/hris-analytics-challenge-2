@@ -49,7 +49,8 @@ function ReviewNotice({ row, period }: { row: Payslip; period: PayPeriod }) {
           </ul>
         )}
         <p className="mt-1 text-[13px] leading-5 sm:text-sm">
-          Verify the actual clock-out time. Payroll uses the scheduled shift end and counts no undertime for each affected day.
+          Check the attendance logs and leave records. A day is flagged for a missing clock-out, more than one log, or a log on
+          approved leave. For a missing clock-out, payroll counts time up to the scheduled shift end.
         </p>
       </div>
     </section>
@@ -167,6 +168,12 @@ export function PayslipDialog({ rows, index, period, onSelect, onClose }: Paysli
               <PayLines subtract lines={[
                 ['Late and undertime', row.lateUndertimeDeduction], ['Absence', row.absenceDeduction],
               ]} />
+              {row.deductibleMinutes !== row.lateMinutes + row.undertimeMinutes && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Deducted for {row.deductibleMinutes} min of scheduled paid time missed. Late and undertime above compare clock times
+                  with the shift, so they can differ.
+                </p>
+              )}
               <p className={subtotal}>Gross pay <span>{pesos(row.grossPay)}</span></p>
             </section>
             <section className="md:pl-6 print:pl-5">

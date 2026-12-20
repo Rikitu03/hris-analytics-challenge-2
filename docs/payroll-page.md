@@ -4,19 +4,21 @@ Refs #2 · Branch `feat/payroll-page`
 
 **Navigation decision for the issue owner.** [Issue #2](https://github.com/DevJom/hris-analytics-challenge-2/issues/2) specifies a header link. At the contributor’s request, HR and Admin now access Payroll through the desktop or mobile sidebar only to avoid a duplicate link.
 
-This change covers the web interface using synthetic fixtures. Live payroll is pending the period summary in [issue #1](https://github.com/DevJom/hris-analytics-challenge-2/issues/1). The [integration notes](architecture.md#web-app-web) describe the remaining access and data checks. The fixture totals do not verify the payroll calculator.
+The page and CSV use live API responses. Follow the README to load the synthetic database and use the [payroll checks](../README.md#checking-the-numbers) to reconcile closed periods.
 
 ## Reproduce the checks
 
 1. Follow the [README setup](../README.md#set-up). Sign in with the Admin or HR test account. Payroll opens on November 16–30, 2026 with status **Open** and payday **Dec 5, 2026**. Use the information icon to check the five-day rule. Select June 1–15, 2026 and verify **Closed** and **Jun 20, 2026**.
-2. Check **Overtime** and **Deductions** for EMP-001. The table shows +₱172.41 in green and -₱1,109.86 in red. Open the payslip and check that holiday pay shows +₱1,103.45 and the zero night premium stays neutral. Compare the [worked example](payroll-rules.md#worked-example) with ₱12,149.42 gross and ₱11,039.56 net. Close the payslip with Escape.
-3. Return to November 16–30 and select **Needs review**. Check that six employees appear. Open EMP-004 and verify that the notice shows one missing clock-out and explains the scheduled shift end and zero undertime for that day. Close the payslip and search for EMP-001. **View matching employees** should keep the search and show the unflagged employee. Search for a nonexistent employee, then choose **Show all employees**.
-4. Filter to one employee and export. The June 1–15 file still has 100 data rows. Its net pay column sums to ₱1,170,896.56, matching the period total.
+2. Open a payslip and compare its earnings, deductions and net pay with the selected period’s API summary. Verify pesos show two decimal places and close the payslip with Escape.
+3. Select **Needs review** and open a flagged payslip. Verify that the notice explains missing clock-outs, split attendance and attendance on approved leave. Search for an employee and verify the empty state when there are no matching flagged employees.
+4. Filter to one employee and export. Confirm the CSV still has every employee returned by the summary for the selected period and that the net pay column sums to the period total.
 5. As Employee or Team lead, verify the Payroll link is absent and opening `/payroll` returns to Employees.
 6. As HR or Admin, clear the filters, jump to page 4 and then the last page. Verify the current page highlight and disabled Next button. On a narrow screen use the arrows.
 7. Open an employee, select **Next**, then **Print payslip**. Confirm the selected employee ID, pay period and totals. Check that the company logo appears and no other employee, navigation or controls appear in the printout.
 
-## Evidence
+## Evidence from the fixture-based interface
+
+These screenshots and browser results predate the live API integration.
 
 - [Desktop](screenshots/payroll.png) · [Mobile](screenshots/payroll-mobile.png) · [Payslip dialog](screenshots/payroll-payslip.png) · [Mobile payslip](screenshots/payroll-payslip-mobile.png). Screenshots hide the signed-in profile.
 - Chrome checks covered widths of 320, 360, 390, 600, 768, 844, 1024, 1280 and 1440 pixels, period changes, search, filters, sorting, paging, the centered dialog and cross-page navigation, CSV download and all four roles. The touch check opened a flagged payslip, moved to the next employee and verified that leaving an empty review list preserved the search. Excel opened the download read-only with 29 columns and 100 numeric net amounts.

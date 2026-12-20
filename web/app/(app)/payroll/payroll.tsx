@@ -15,6 +15,7 @@ import {
   formatPayday, payrollTotals, payrollView, pesos, type PayPeriod, type PayrollFilters, type Payslip,
 } from '@/lib/payroll';
 import { cn } from '@/lib/utils';
+import { LoadFailure } from '../load-failure';
 import { exportPayroll } from './export';
 import { PayrollTable } from './payroll-table';
 import styles from './payroll.module.css';
@@ -118,7 +119,14 @@ function PeriodDetails({ period }: { period: PayPeriod }) {
   );
 }
 
-export function Payroll({ periods, period, rows }: { periods: PayPeriod[]; period: PayPeriod; rows: Payslip[] }) {
+interface PayrollProps {
+  periods: PayPeriod[];
+  period: PayPeriod;
+  rows: Payslip[];
+  problem?: string; // Why this period has no pay to show. Other periods stay selectable.
+}
+
+export function Payroll({ periods, period, rows, problem }: PayrollProps) {
   const router = useRouter();
   const [pending, startChange] = useTransition();
   const [filters, setFilters] = useState(initial);
@@ -156,6 +164,7 @@ export function Payroll({ periods, period, rows }: { periods: PayPeriod[]; perio
         </div>
         <ExportButton period={period} disabled={!rows.length || pending} />
       </header>
+      {problem ? <LoadFailure title="Payroll needs attention" message={problem} /> : <>
       <Summary rows={rows} />
       <div ref={results} className="flex min-h-0 scroll-mt-[calc(var(--bar-height)+0.5rem)] flex-col gap-(--gap) rounded-xl border bg-card px-3 pt-1.5 pb-3 shadow-sm @lg:pt-3 @5xl:px-5">
         <fieldset className="flex shrink-0 gap-3 border-b @xs:gap-5">
@@ -204,7 +213,7 @@ export function Payroll({ periods, period, rows }: { periods: PayPeriod[]; perio
         ) : (
           <div role="status" className="py-8 text-center">
             <h2 className="font-semibold">
-              {noReviews ? 'No missing clock-outs in these results' : rows.length ? 'No matching employees' : 'No payroll records for this period'}
+              {noReviews ? 'No days to review in these results' : rows.length ? 'No matching employees' : 'No payroll records for this period'}
             </h2>
             {!!rows.length && <Button className="mt-4 cursor-pointer" variant="outline" onClick={() => update(noReviews ? { review: false } : initial)}>
               {noReviews ? 'View matching employees' : 'Show all employees'}
@@ -212,6 +221,7 @@ export function Payroll({ periods, period, rows }: { periods: PayPeriod[]; perio
           </div>
         )}
       </div>
+      </>}
     </section>
   );
 }
