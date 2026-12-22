@@ -98,6 +98,17 @@
 .metric-name { display: block; color: var(--goal-deep); font-size: 14px; font-weight: 600; }
 .metric-context { display: block; color: var(--muted-foreground); font-size: 12px; font-weight: 400; margin-top: 3px; white-space: pre-line; }
 .actual-value { color: var(--goal-deep); font-size: 15px; font-weight: 650; }
+.actual-heading { display: inline-flex; align-items: center; justify-content: flex-end; gap: 9px; white-space: nowrap; }
+.precise-toggle { position: relative; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.precise-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.precise-switch { display: inline-flex; align-items: center; width: 29px; height: 17px; border: 1px solid #ffffff70; border-radius: 20px; background: #ffffff25; transition: background .2s; }
+.precise-switch::before { content: ''; width: 11px; height: 11px; margin-left: 2px; border-radius: 50%; background: currentColor; transition: transform .2s; }
+.precise-toggle input:checked + .precise-switch { border-color: var(--goal-mint); background: var(--goal-mint); }
+.precise-toggle input:checked + .precise-switch::before { transform: translateX(11px); background: var(--goal-deep); }
+.precise-toggle input:focus-visible + .precise-switch { outline: 2px solid currentColor; outline-offset: 3px; }
+.mobile-actual-control { display: none; }
+.member-goals .precise-switch,.mobile-actual-control .precise-switch { border-color: var(--goal-input); background: #18596115; }
+.member-goals .precise-toggle input:checked + .precise-switch,.mobile-actual-control .precise-toggle input:checked + .precise-switch { border-color: var(--goal-mint); background: var(--goal-mint); }
 .target-value { color: var(--muted-foreground); font-size: 13px; }
 .status-cell { text-align: right; white-space: nowrap; }
 .status-badge { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 9px; border: 1px solid transparent; border-radius: 30px; font-size: 12px; font-weight: 550; white-space: nowrap; }
@@ -158,6 +169,8 @@
 }
 @media(max-width:1250px) { .overview-panel { grid-template-columns: 125px minmax(0,1fr); gap: 20px; padding: 22px; }.overview-avatar { width: 87px; height: 87px; font-size: 32px; }.overview-identity { padding-right: 18px; }.overview-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }.team-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }.member-progress { display: none; } }
 @media(max-width:640px) {
+  .mobile-actual-control { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 8px 20px; color: var(--goal-deep); font-size: 12px; }
+  .goals-table thead .precise-toggle { display: none; }
   .team-card:has(.team-lead) { height: auto; min-height: 290px; }
   .team-card > .team-lead { font-size: 12px; flex-wrap: wrap; row-gap: 0; }
   .team-card:has(.team-lead) .team-card-body { padding-bottom: 16px; }

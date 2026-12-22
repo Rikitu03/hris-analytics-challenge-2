@@ -224,6 +224,48 @@ export function goalValue(goal: GoalResult, team = false): string {
   return goalValueParts(goal, team).filter(Boolean).join(' ');
 }
 
+function readableDuration(value: number, secondsPerUnit: number, includeSeconds: boolean) {
+  const seconds = Math.abs(value) * secondsPerUnit;
+  const step = includeSeconds ? 1 : 60;
+  let remaining = Math.round(seconds / step) * step;
+  if (!Number.isSafeInteger(remaining)) return null;
+  const rounded = Math.sign(value) * remaining / secondsPerUnit;
+  const days = Math.floor(remaining / 86400); remaining %= 86400;
+  const hours = Math.floor(remaining / 3600); remaining %= 3600;
+  const minutes = Math.floor(remaining / 60); remaining %= 60;
+  const parts = [days && `${days}d`, hours && `${hours}h`, minutes && `${minutes}m`, includeSeconds && remaining && `${remaining}s`].filter(Boolean);
+  const unit = includeSeconds ? 's' : 'm';
+  return { text: (value < 0 && rounded !== 0 ? '-' : '') + (parts.join(' ') || `0${unit}`), rounded, smallest: `1${unit}` };
+}
+
+function readableActual(metric: GoalMetricCode, value: number) {
+  if (metric === 'late_days' || metric === 'restricted_messages') {
+    const rounded = Math.sign(value) * Math.round(Math.abs(value));
+    const unit = metric === 'late_days' ? 'd' : Math.abs(rounded) === 1 ? ' message' : ' messages';
+    return { text: `${rounded}${unit}`, rounded, smallest: metric === 'late_days' ? '1d' : '1 message' };
+  }
+  if (metric === 'avg_reply_time') return readableDuration(value, 1, true);
+  if (metric === 'restricted_app_minutes') return readableDuration(value, 60, false);
+  return readableDuration(value, 3600, false);
+}
+
+/** Actual-column presentation only; the API assessment and original formatter stay unchanged. */
+export function goalActualValue(goal: GoalResult, precise = false): string {
+  if (precise || goal.metric === 'attendance_rate' || goalStatus(goal) === 'no_data' || goal.actual === null) return goalValue(goal);
+  const result = readableActual(goal.metric, goal.actual);
+  if (!result) return goalValue(goal);
+  // Keep the existing no-false-tie rule when a compact value rounds onto its target.
+  const target = Number.isFinite(goal.target) ? readableActual(goal.metric, goal.target) : null;
+  if (target && goal.actual !== goal.target && result.text === target.text) {
+    if (target.rounded !== goal.target) return goalValue(goal);
+    return `${goal.actual < goal.target ? '<' : '>'} ${target.text}`;
+  }
+  if (result.rounded === 0 && goal.actual !== 0) {
+    return goal.actual > 0 ? `< ${result.smallest}` : `< ${result.text}`;
+  }
+  return result.text;
+}
+
 // Descriptive only. The API assesses the goal using all worked days.
 export function scheduledAttendance(attendance: NonNullable<GoalResult['attendance']>): string | null {
   const { expectedDays, scheduledDaysAttended } = attendance;

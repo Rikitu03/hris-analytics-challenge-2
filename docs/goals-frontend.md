@@ -32,9 +32,102 @@ limit of two. Two of the nine members exceeded their individual limits.
 
 Active hours identify estimates and count the affected shifts when clock-outs are
 missing. Approved overtime shows whether hours are within, at or over the limit.
-The comparison uses the original values. Actuals normally show up to two decimals.
-If 6.999 would look equal to a 7-hour minimum, the page shows 6.999. An inequality
-preserves the distinction when even six decimal places would hide it.
+The comparison uses the original values. The breakdown's **Precise** switch
+restores the original Actual formatter, normally showing up to two decimals.
+If 6.999 would look equal to a 7-hour minimum, that formatter shows 6.999. An
+inequality preserves the distinction when even six decimal places would hide it.
+The compact Actual display also retains an inequality when rounding would create
+a false target tie, such as `< 7h` for an actual below a seven-hour minimum.
+If a fractional target itself would round to a different value, the existing
+decimal Actual formatter is retained at that boundary rather than asserting an
+incorrect inequality against a rounded target.
+
+### Readable Actual values and Precise
+
+Only the breakdown table's **Actual** column uses the new default formatting:
+
+| Metric | Compact example | Precise example |
+|---|---|---|
+| Attendance | `108.07%` | `108.07%` |
+| Late days | `1d` | `1.11 days` |
+| Average reply time | `3m 12s` | `191.98 sec` |
+| Active hours per worked day | `6h 20m` | `6.34 hrs / day` |
+| Restricted messages | `30 messages` | `30.22 messages` |
+| Restricted app usage | `28m` | `27.83 min` |
+| Approved overtime | `4h 13m` | `4.22 hrs` |
+
+Durations use days, hours and minutes, omitting zero parts. Reply time retains
+seconds. Counts such as late workdays and messages are rounded counts, never
+converted into elapsed hours. Existing metric context explains team averages and
+per-workday values without adding duplicate suffixes or explanations below Actual.
+Values are formatted from the original API numbers, not from their two-decimal
+display. The example overtime is 38/9 hours, so its compact value is `4h 13m`.
+
+Precise is initially off and belongs to each breakdown independently, including
+expanded members. A keyboard-operable switch sits beside Actual on desktop and
+above the cards on mobile, where table headers are visually hidden. The switch
+does not alter attendance percentages, schedule details, targets, API assessments,
+member-behind counts, summaries, filters, permissions or URL state. The original
+`goalValue` formatter remains unchanged for summaries and Precise mode. Missing
+values remain `—`, measured zero remains zero, and small nonzero results are not
+silently displayed as zero. There are no API, schema or calculation changes.
+
+Regression coverage is in `web/test/goals-actuals.test.ts`, the existing Goals
+tests, and the separate `web/test/goals-actuals.browser.mjs` runner. Focused run:
+
+```sh
+npm --prefix web test -- test/goals-actuals.test.ts test/goals.test.ts test/goals-page.test.ts
+```
+
+The browser runner requires Node 22, the running local web/API, the original
+synthetic accounts/data, and Chromium remote debugging on `127.0.0.1:9224`.
+It creates and closes its own tab and does not reload the database. From the root:
+
+```powershell
+$env:GOALS_TEST_PASSWORD = '<original synthetic sample account password>'
+$env:GOALS_SCREENSHOT_DIR = '.tools/goals-actuals-evidence'
+node web/test/goals-actuals.browser.mjs
+Remove-Item Env:GOALS_TEST_PASSWORD
+Remove-Item Env:GOALS_SCREENSHOT_DIR
+```
+
+Optional `GOALS_WEB_ORIGIN`, `GOALS_API_ORIGIN` and `GOALS_BROWSER_ORIGIN` override
+the local endpoints. Without `GOALS_SCREENSHOT_DIR`, screenshots are not written.
+The browser scenarios cover compact/original team values, keyboard round-trips,
+unchanged targets/statuses/summaries/URL, independent member controls, month
+navigation, Employee/Team Lead/Admin scope, mobile focus/overflow and empty months.
+
+Review evidence: [compact Actual](screenshots/goals-actual-readable.png) and
+[Precise Actual](screenshots/goals-actual-precise.png). Both show only a team-goal
+section from the fictional dataset, without member identities or session details.
+Codex assisted with the user-approved preview integration, regression tests and
+browser checks. The material request was to change only Actual formatting, name
+the toggle Precise, retain original values behind it, and preserve all other
+behavior. Existing rendering tests were updated for the new default while keeping
+their original-value and target-boundary checks. README and backend files are
+outside this change.
+
+Verification (23 December 2026, Node 22): the focused three-file Goals run passed
+79 tests, including 28 new Actual-formatting cases. The final complete suites
+passed 236 web tests across 15 files and 525 API tests across 17 files. Both
+packages' lint and type checks passed. The separate browser runner passed all
+nine scenarios listed above, and the final compact/Precise team screenshots were
+inspected. These are local results, not a statement about GitHub CI.
+
+The final review reproduced one additional formatting defect with a failing
+test: 1.01 late days against a fractional 1.1-day target must not become `< 1d`.
+The fallback to the existing decimal formatter corrected it. The regression test
+and all existing target-distinction checks pass; no expectations were skipped or
+weakened. Full check commands, from the repository root:
+
+```sh
+npm --prefix api run lint
+npm --prefix api run typecheck
+npm --prefix api test
+npm --prefix web run lint
+npm --prefix web run typecheck
+npm --prefix web test
+```
 
 ### Search and member order
 

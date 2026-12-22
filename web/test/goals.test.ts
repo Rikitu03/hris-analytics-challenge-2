@@ -245,7 +245,7 @@ describe('Goals frontend', () => {
     expect(html).toContain('95%');
     expect(html).toContain('19 days worked / 20 expected');
     expect(html).not.toContain('Scheduled attendance');
-    expect(html).toContain('3 days');
+    expect(html).toContain('3d');
     expect(html).toContain('On track');
     expect(html).toContain('Behind');
     expect(html).toContain('No data');
@@ -378,7 +378,7 @@ describe('Goal explanations', () => {
   it('retains per-member overtime units and omits the comparison for missing data', () => {
     const html = breakdown({ ...overtime, actual: 10.25, status: 'behind' }, true);
     expect(html).toContain('Average per team member');
-    expect(html).toContain('10.25 hrs</td>');
+    expect(html).toContain('10h 15m</td>');
     expect(html).toContain('≤ 10 hrs</td>');
     expect(html).not.toContain('/ member');
     expect(html).toContain('0.25 hours per member over the limit');
@@ -386,12 +386,12 @@ describe('Goal explanations', () => {
   });
 
   it.each([
-    [active, 6.98, '6.98 hrs / day', 'behind'],
-    [active, 6.999, '6.999 hrs / day', 'behind'],
-    [active, 7, '7 hrs / day', 'on_track'],
-    [overtime, 7.001, '7.001 hrs', 'behind'],
-    [overtime, 6.999, '6.999 hrs', 'on_track'],
-  ] as const)('preserves precision across views for $0.metric at $1', (metric, actual, value, status) => {
+    [active, 6.98, '6.98 hrs / day', '6h 59m', 'behind'],
+    [active, 6.999, '6.999 hrs / day', '< 7h', 'behind'],
+    [active, 7, '7 hrs / day', '7h', 'on_track'],
+    [overtime, 7.001, '7.001 hrs', '> 7h', 'behind'],
+    [overtime, 6.999, '6.999 hrs', '< 7h', 'on_track'],
+  ] as const)('preserves target distinctions across views for $0.metric at $1', (metric, actual, value, readable, status) => {
     const goal = { ...metric, target: 7, actual, status };
     const member = { employeeNo: 'SYN-2', name: 'Test member', goals: [goal] };
     const views = [
@@ -399,7 +399,7 @@ describe('Goal explanations', () => {
       renderToStaticMarkup(createElement(GoalMemberList, { members: [member], teamName: 'Test' })),
     ];
     for (const html of views) {
-      expect(html).toContain(value);
+      expect(html).toContain(readable.replace('<', '&lt;').replace('>', '&gt;'));
       expect(html).toContain(status === 'behind' ? 'Behind' : 'On track');
     }
     const summary = renderToStaticMarkup(createElement(GoalSummarySection, {

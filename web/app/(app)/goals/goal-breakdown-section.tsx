@@ -1,6 +1,9 @@
+'use client';
+
+import { useState } from 'react';
 import { AlertCircle, Check, Inbox, Info, Target } from 'lucide-react';
 import {
-  goalContext, goalMetrics, goalNumber, goalStatus, goalStatusLabel, goalTarget, goalValue, overtimeLimit,
+  goalActualValue, goalContext, goalMetrics, goalNumber, goalStatus, goalStatusLabel, goalTarget, overtimeLimit,
   scheduledAttendance, summarizeGoals, type GoalMember, type GoalResult,
 } from '@/lib/goals';
 import { cn } from '@/lib/utils';
@@ -68,6 +71,13 @@ function MembersBehind({ goal, members }: { goal: GoalResult; members: GoalMembe
   </span>;
 }
 
+function PreciseToggle({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return <label className={styles['precise-toggle']} title="Show the original decimal Actual values">
+    <input type="checkbox" role="switch" aria-label="Precise actual values" checked={checked} onChange={event => onChange(event.currentTarget.checked)} />
+    <span className={styles['precise-switch']} aria-hidden="true" /><span>Precise</span>
+  </label>;
+}
+
 export function GoalBreakdownSection({
   goals, title, subtitle, team = false, members, compact = false, state = 'ready', onRetry,
 }: {
@@ -80,6 +90,7 @@ export function GoalBreakdownSection({
   state?: 'ready' | 'not-connected' | 'error' | 'empty';
   onRetry?: () => void;
 }) {
+  const [precise, setPrecise] = useState(false);
   const empty = state !== 'ready' || goals.length === 0;
   return <section className={cn(compact ? styles['member-goals'] : [styles.panel, styles['goals-panel']])} aria-label={title}>
     {!compact && <div className={styles['section-heading']}><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
@@ -91,13 +102,14 @@ export function GoalBreakdownSection({
       {state !== 'not-connected' && <p>{state === 'error' ? 'Your selected month and team are saved. Please try again.' : 'Choose another month to review its results.'}</p>}
       {state === 'error' && onRetry && <button type="button" onClick={onRetry} className={styles['primary-button']}>Try again</button>}
     </div> : <>
+      <div className={styles['mobile-actual-control']}><span>Actual</span><PreciseToggle checked={precise} onChange={setPrecise} /></div>
       <div className={styles['table-wrap']}><table className={styles['goals-table']}>
         <caption className="sr-only">{title}: actual results, targets and statuses.</caption>
-        <thead><tr><th scope="col">Metric</th><th scope="col">Actual</th><th scope="col">Target</th><th scope="col">Status</th></tr></thead>
+        <thead><tr><th scope="col">Metric</th><th scope="col"><span className={styles['actual-heading']}>Actual<PreciseToggle checked={precise} onChange={setPrecise} /></span></th><th scope="col">Target</th><th scope="col">Status</th></tr></thead>
         {goals.map(goal => <tbody key={goal.metric}>
           <tr>
             <th scope="row"><span className={styles['metric-name']}>{goalMetrics.find(metric => metric.code === goal.metric)!.name}</span><span className={styles['metric-context']}>{goalContext(goal, team)}</span></th>
-            <td data-label="Actual" className={styles['actual-value']}>{goalValue(goal)}</td>
+            <td data-label="Actual" className={styles['actual-value']}>{goalActualValue(goal, precise)}</td>
             <td data-label="Target" className={styles['target-value']}>{goalTarget(goal)}</td>
             <td className={styles['status-cell']}>
               <GoalStatusBadge goal={goal} />
